@@ -6,13 +6,15 @@
 ; ORG e usa as portas e funções definidas no os.asm.
 ;
 ; Regras:
-; - cada raquete rebate a bola; a cada rebatida a bola fica mais rápida
-;   (1, 2 e 3 casas por quadro); bater na metade de cima da raquete
+; - cada raquete rebate a bola; na primeira rebatida a bola fica mais
+;   rápida (1 e depois 2 casas por quadro); as raquetes andam 2 casas; bater na metade de cima da raquete
 ;   manda a bola para cima, na de baixo, para baixo
 ; - bola que passa da raquete: ponto para o outro, som grave, pausa de 1 s
-; - quem chega a PONTOS ganha; o placar fica 3 s na tela e zera
-; - 10 s sem ninguém apertar botão: modo demonstração (as raquetes seguem
-;   a bola e a cor muda); qualquer botão começa uma partida nova
+; - quem chega a PONTOS ganha: a tela pisca verde e amarelo e toca uma
+;   escala subindo por 4 s; depois o placar zera
+; - liga no modo demonstração (as raquetes seguem a bola e a cor muda), e
+;   volta a ele depois de 10 s sem ninguém apertar botão; qualquer botão
+;   começa uma partida nova em 0 x 0
 ; - uma tecla na serial sai do jogo e abre o monitor
 
 ; ---------- portas de vídeo (docs/isa.md) ----------
@@ -28,13 +30,15 @@ COR     EQU $86         ; cor RRRGGGBB
 RAQ_MAX EQU 104         ; 120 linhas - 16 da raquete
 AGUDO   EQU 53          ; bip de rebatida (cerca de 440 Hz)
 GRAVE   EQU 106         ; som de ponto (cerca de 220 Hz)
-PONTOS  EQU 9           ; pontos para ganhar a partida
-VEL_MAX EQU 3           ; casas por quadro, no máximo
+PONTOS  EQU 10          ; pontos para ganhar a partida
+VEL_MAX EQU 2           ; casas por quadro, no máximo
 OCIO_DEMO EQU 600       ; quadros sem botão até o demo (10 s)
 PAUSA_PONTO EQU 60      ; quadros parados depois de um ponto (1 s)
-PAUSA_FIM EQU 180       ; quadros parados no fim da partida (3 s)
+PAUSA_FIM EQU 240       ; quadros parados no fim da partida (4 s)
 COR_JOGO EQU $FF        ; branco
 COR_DEMO EQU $1F        ; ciano (000 111 11)
+COR_VIT1 EQU $1C        ; verde (000 111 00): vitória, piscando com
+COR_VIT2 EQU $FC        ; amarelo (111 111 00)
 
 ; ---------- variáveis do Pong (8740h-877Fh) ----------
 BX      EQU $8740       ; bola: coluna (0-158)
@@ -66,6 +70,8 @@ pong:
         STA TECLAS
         STA ESPELHO
         CALL pong_reinicia
+        LDA #1                  ; liga no demo: a bola não marca pontos para
+        STA DEMO                ; ninguém, e o 1º botão começa a partida em 0 x 0
 pong_laco:
 pz_espera:                      ; 1. espera o quadro novo...
         IN SER_ST               ; ...e olha a serial: byte de 80h para cima
@@ -143,13 +149,23 @@ centraliza_bola:
         STA PAUSA
         RET
 
-; conta_pausa: desconta 1 da pausa; no fim da partida, zera o placar.
+; conta_pausa: desconta 1 da pausa. No fim da partida toca a escala da
+; vitória e, quando a pausa acaba, zera o placar.
 conta_pausa:
         LDA PAUSA
         JZ cpa_fim              ; não está em pausa
         SUB #1
         STA PAUSA
-        JNZ cpa_fim             ; a pausa continua
+        JZ cpa_acabou
+        LDA FIM                 ; pausa de vitória: uma nota a cada 16 quadros;
+        JZ cpa_fim              ; a nota é a própria PAUSA (224, 208... 16), e
+        LDA PAUSA               ; nota menor é som mais agudo: a escala sobe
+        AND #15
+        JNZ cpa_fim
+        LDA PAUSA
+        OUT SOM
+        RET
+cpa_acabou:
         LDA FIM                 ; a pausa acabou: era o fim da partida?
         JZ cpa_fim
         LDA #0
@@ -199,10 +215,15 @@ lc_ninguem:
         JMP ia
 lc_fim: RET
 
-; ia: "aperta os botões" para cada raquete seguir a bola.
-ia:     LDA R1                  ; meio da raquete 1 = topo + 7
-        ADD #7
-        CMP BY
+; ia: "aperta os botões" para cada raquete seguir a bola. Compara
+; números pares (topo + 6 e a linha da bola sem o bit 0), porque a
+; raquete anda de 2 em 2 e, com um ímpar, ficaria tremendo.
+ia:     LDA BY
+        AND #$FE
+        STA TMP
+        LDA R1                  ; meio da raquete 1 = topo + 6
+        ADD #6
+        CMP TMP
         JZ ia_r2                ; já está na altura da bola
         JNC ia_1sobe            ; meio abaixo da bola: sobe
         LDA BT                  ; meio acima da bola: desce
@@ -214,8 +235,8 @@ ia_1sobe:
         OR #%00010
         STA BT
 ia_r2:  LDA R2                  ; o mesmo para a raquete 2
-        ADD #7
-        CMP BY
+        ADD #6
+        CMP TMP
         JZ ia_fim
         JNC ia_2sobe
         LDA BT
@@ -228,14 +249,16 @@ ia_2sobe:
         STA BT
 ia_fim: RET
 
-; move_raquetes: cada botão sobe ou desce 1 casa, sem sair da tela.
+; move_raquetes: cada botão sobe ou desce 2 casas, sem sair da tela.
+; O topo fica sempre par (começa em 52; RAQ_MAX = 104), então o teste
+; de 0 e de RAQ_MAX continua exato.
 move_raquetes:
         LDA BT                  ; jogador 1 sobe
         AND #%00010
         JZ mr_1desce
         LDA R1
         JZ mr_1desce            ; já está no topo
-        SUB #1
+        SUB #2
         STA R1
 mr_1desce:
         LDA BT
@@ -244,7 +267,7 @@ mr_1desce:
         LDA R1
         CMP #RAQ_MAX            ; já está embaixo?
         JNC mr_2sobe
-        ADD #1
+        ADD #2
         STA R1
 mr_2sobe:
         LDA BT                  ; jogador 2
@@ -252,7 +275,7 @@ mr_2sobe:
         JZ mr_2desce
         LDA R2
         JZ mr_2desce
-        SUB #1
+        SUB #2
         STA R2
 mr_2desce:
         LDA BT
@@ -261,7 +284,7 @@ mr_2desce:
         LDA R2
         CMP #RAQ_MAX
         JNC mr_fim
-        ADD #1
+        ADD #2
         STA R2
 mr_fim: RET
 
@@ -449,6 +472,17 @@ desenha:
         LDA BT                  ; botões nos bits 1-4, demo no bit 0
         OR DEMO
         CALL espelha
+        LDA FIM                 ; vitória: pisca verde/amarelo a cada 16 quadros
+        JZ ds_demo
+        LDA PAUSA
+        AND #16
+        JZ ds_vit1
+        LDA #COR_VIT2
+        JMP ds_cor
+ds_vit1:
+        LDA #COR_VIT1
+        JMP ds_cor
+ds_demo:
         LDA DEMO                ; cor: branco no jogo, ciano no demo
         JZ ds_jogo
         LDA #COR_DEMO

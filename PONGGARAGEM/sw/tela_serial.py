@@ -7,6 +7,7 @@ As teclas viram os botões e vão para a placa como 80h + bits:
 W/S jogador 1, setas jogador 2. Esc fecha (e manda FF, que desliga o espelho).
 """
 import sys
+import time
 import tkinter as tk
 import serial
 from emulador import desenha, LEDS_Y
@@ -45,9 +46,15 @@ def main():
             for p, v in zip(range(0x80, 0x86), q):
                 est.portas[p] = v
             est.portas[0x86] = 0x1F if q[6] & 1 else 0xFF   # ciano no demo
+            vencedor = 1 if q[4] >= 10 else 2 if q[5] >= 10 else 0
+            if vencedor:                # o quadro não traz a cor: imita a vitória do pong.asm
+                est.portas[0x86] = 0xFC if int(time.time() * 4) & 1 else 0x1C
             est.leds = q[6]
             del buf[:fim + 8]
             desenha(tela, est)
+            if vencedor:
+                tela.create_text(320, 300, text=f'JOGADOR {vencedor} VENCEU!', tags='jogo',
+                                 fill='#ffff55', font=('Consolas', 36, 'bold'))
         raiz.after(15, atualiza)
     atualiza()
     raiz.mainloop()
