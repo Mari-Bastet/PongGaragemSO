@@ -24,7 +24,7 @@ def le_ate(porta, alvo, segundos):
     while time.time() < fim:
         b = porta.read(64)
         if b:
-            sys.stdout.write(b.decode('latin-1'))
+            sys.stdout.write(''.join(ch for ch in b.decode('latin-1') if ch.isprintable() or ch in '\r\n'))
             sys.stdout.flush()
             buf += b
             if alvo and alvo in buf:
@@ -61,6 +61,12 @@ def main():
             sys.exit(f'{args[1]}: {len(dados)} bytes; precisa ter de 1 a {maximo}')
 
     if '--reset' in sys.argv:
+        try:                            # FF desliga o espelho da tela_serial.py: com a placa
+            with serial.Serial(args[0], 9600) as p:     # mandando, a gravação trava a ponte USB
+                p.write(b'\xff')
+            time.sleep(0.1)
+        except serial.SerialException:
+            pass
         # grava antes de abrir a porta: a ponte USB (BL616) trava a serial
         # que estiver aberta durante a gravação JTAG
         raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

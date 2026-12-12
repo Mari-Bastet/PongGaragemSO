@@ -54,18 +54,38 @@ PAUSA   EQU $874E       ; quadros que faltam de pausa
 FIM     EQU $874F       ; 1 = partida acabou, esperando a pausa
 RAQ     EQU $8750       ; topo da raquete que está sendo testada
 TMP     EQU $8751       ; rascunho
+TECLAS  EQU $8752       ; botões vindos da serial (sw/tela_serial.py)
+ESPELHO EQU $8753       ; 1 = a tela_serial.py está ligada: manda o quadro pela serial
 
 ; =====================================================================
 ;  Laço principal: uma volta por quadro (60 por segundo)
 ; =====================================================================
 pong:
         LDSP #$C000
+        LDA #0
+        STA TECLAS
+        STA ESPELHO
         CALL pong_reinicia
 pong_laco:
 pz_espera:                      ; 1. espera o quadro novo...
-        IN SER_ST               ; ...mas, se chegar tecla na serial, sai
-        AND #1
-        JNZ pong_sai
+        IN SER_ST               ; ...e olha a serial: byte de 80h para cima
+        AND #1                  ; são botões vindos do PC; outro byte (uma
+        JZ pz_quadro            ; tecla no PuTTY) sai para o monitor
+        IN SER_DAT
+        CMP #$80
+        JC pong_sai
+        CMP #$FF                ; FF: a tela fechou (ou vai gravar): para o
+        JZ pz_semtela           ; espelho, senão a ponte USB trava na gravação
+        AND #%11110
+        STA TECLAS
+        LDA #1
+        STA ESPELHO
+        JMP pz_quadro
+pz_semtela:
+        LDA #0
+        STA TECLAS
+        STA ESPELHO
+pz_quadro:
         IN QUADRO
         AND #1
         JZ pz_espera
@@ -83,7 +103,6 @@ pz_desenha:
         JMP pong_laco
 
 pong_sai:
-        IN SER_DAT              ; joga fora a tecla
         LDA #0
         OUT SOM
         OUT LEDS
@@ -148,6 +167,7 @@ cpa_fim:
 ; jogar e, depois de 10 s, liga o modo demonstração.
 le_controles:
         IN BOTOES
+        OR TECLAS               ; botões da placa ou do teclado do PC
         AND #%11110             ; só os 4 botões dos jogadores
         STA BT
         JZ lc_ninguem
@@ -403,18 +423,32 @@ cf_fim: RET
 ;  Desenho: a CPU só escreve as posições; o circuito de vídeo desenha
 ; =====================================================================
 desenha:
+        ; espelho na serial (sw/tela_serial.py): FF BX BY R1 R2 P1 P2 BT+DEMO,
+        ; só depois que ela mandar o primeiro botão (o PuTTY fica limpo).
+        ; Nenhum valor chega a FF, então FF marca o começo de cada quadro.
+        LDA #$FF
+        CALL espelha
         LDA BX
         OUT BOLA_X
+        CALL espelha       ; espelha não muda o A
         LDA BY
         OUT BOLA_Y
+        CALL espelha
         LDA R1
         OUT RAQ1
+        CALL espelha
         LDA R2
         OUT RAQ2
+        CALL espelha
         LDA P1
         OUT PLACAR1
+        CALL espelha
         LDA P2
         OUT PLACAR2
+        CALL espelha
+        LDA BT                  ; botões nos bits 1-4, demo no bit 0
+        OR DEMO
+        CALL espelha
         LDA DEMO                ; cor: branco no jogo, ciano no demo
         JZ ds_jogo
         LDA #COR_DEMO
@@ -424,4 +458,14 @@ ds_jogo:
 ds_cor: OUT COR
         LDA BT                  ; LEDs mostram os botões
         OUT LEDS
+        RET
+
+; espelha: manda A pela serial se a tela_serial.py estiver ligada (A não muda).
+espelha:
+        PUSH
+        LDA ESPELHO
+        JZ es_nao
+        POP
+        JMP escreve_char
+es_nao: POP
         RET

@@ -3,6 +3,7 @@
     python build.py sim              monta o software e roda os testes no Icarus
                                      (o SO + Pong vai para build/so.bin)
                                      (o teste de vídeo grava build/quadro.png)
+    python build.py so               só monta o SO + Pong em build/so.bin (rápido)
     python build.py placa            gera build/pong_garagem.fs para a Tang Nano 20K
     python build.py gravar           grava na SRAM da placa (perde ao desligar)
     python build.py gravar --flash   grava na flash (fica gravado)
@@ -20,7 +21,7 @@ sys.path.insert(0, os.path.join(RAIZ, 'sw'))
 import gasm  # noqa: E402
 
 OSS = r'C:\oss-cad-suite'
-if not shutil.which('yosys') and os.path.isdir(OSS):
+if os.path.isdir(OSS):  # sempre: o yosys precisa das DLLs de lib, mesmo com bin já no PATH
     os.environ['PATH'] = os.pathsep.join([os.path.join(OSS, 'bin'), os.path.join(OSS, 'lib'), os.environ['PATH']])
 
 RTL = [os.path.join(RAIZ, 'rtl', f) for f in ('gar8_cpu.v', 'gar8_soc.v', 'gar8_video.v', 'gar8_som.v', 'tmds_enc.v')]
@@ -133,6 +134,8 @@ if __name__ == '__main__':
     acao = sys.argv[1] if len(sys.argv) > 1 else ''
     if acao == 'sim':
         sim()
+    elif acao == 'so':
+        software()
     elif acao == 'placa':
         placa()
     elif acao == 'gravar':

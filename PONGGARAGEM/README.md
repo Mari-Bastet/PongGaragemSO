@@ -19,6 +19,7 @@ Requisitos: OSS CAD Suite em `C:\oss-cad-suite`, Python 3 com `pyserial`.
 ```
 python build.py sim               # monta e roda os testes (~2 min; todos terminam com OK)
                                   # e grava build/quadro.png, a tela que o HDMI mostraria
+python build.py so                # só monta o SO + Pong em build/so.bin (rápido)
 python build.py placa             # gera build/pong_garagem.fs
 python build.py gravar            # grava na SRAM (some ao desligar)
 python build.py gravar --flash    # grava na flash
@@ -30,10 +31,15 @@ python sw/carregar.py COM4                    # só mostra a serial
 python sw/carregar.py COM4 build/teste_video.bin --reset   # teste das fases 4, 5 e 6
 python sw/carregar.py COM4 build/so.bin --reset            # troca o SO + Pong ao vivo
 python sw/carregar.py COM4 prog.bin --monitor              # programa com ORG $8800, pelo comando L
+python sw/tela_serial.py COM4                              # tela do Pong da placa pela USB (sem HDMI); W/S e setas = botões
 ```
 
 A placa liga direto no Pong. Pelo PuTTY, qualquer tecla abre o monitor do SO
 (comandos `?`, `M`, `W`, `L`, `G` e `P`; detalhes em [docs/isa.md](docs/isa.md)).
+
+Sem monitor HDMI, o `sw/tela_serial.py` mostra no PC a tela que o Pong da placa manda pela serial
+(o jogo continua rodando na GAR-8; o PC só desenha e repassa as teclas). Feche a janela (Esc)
+antes de gravar. Roteiro da apresentação: [docs/Roteiro_Apresentacao.pdf](docs/Roteiro_Apresentacao.pdf).
 
 Testes na placa e ligação dos botões na protoboard: [docs/roteiro_placa.md](docs/roteiro_placa.md).
 
