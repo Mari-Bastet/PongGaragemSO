@@ -1,0 +1,7 @@
+build/
+__pycache__/
+*.json
+*.vvp
+*.vcd
+*.fs
+docs/CONTEXTO.md
