@@ -6,8 +6,13 @@ O Pong manda a cada quadro: FF BX BY R1 R2 P1 P2 BT+DEMO (9600 bps).
 As teclas viram os botões e vão para a placa como 80h + bits:
 W/S jogador 1, setas jogador 2. Esc fecha (e manda FF, que desliga o espelho).
 """
+import math
+import os
 import sys
+import tempfile
 import time
+import wave
+import winsound
 import tkinter as tk
 import serial
 from emulador import desenha, LEDS_Y
@@ -17,6 +22,34 @@ class Estado:                       # o que desenha() lê do emulador
     def __init__(self):
         self.portas = {0x80: 79, 0x81: 59, 0x82: 52, 0x83: 52, 0x84: 0, 0x85: 0, 0x86: 0xFF}
         self.leds = 0
+
+
+def som_do_quadro(ant, q):
+    """O quadro não traz o som: deduz o OUT SOM do pong.asm. Devolve (Hz, ms) ou None."""
+    placar, dx = (q[4], q[5]), q[0] - ant.get('bx', q[0])
+    if abs(dx) > 8:                     # bola recolocada no meio depois do ponto, não rebatida
+        ant['dx'] = dx = 0
+    som = None
+    if sum(placar) > sum(ant.get('placar', placar)):
+        som = (220, 250)                # GRAVE: ponto (zerar o placar, ao ir para o demo, é mudo)
+    elif dx * ant.get('dx', 0) < 0:
+        som = (440, 120)                # AGUDO: só a raquete inverte o X
+    ant.update(bx=q[0], placar=placar, dx=dx or ant.get('dx', 0))
+    return som
+
+
+def wav(hz, ms):
+    """Grava (uma vez) um tom com fade no %TEMP% e devolve o caminho; PlaySound assíncrono só toca arquivo."""
+    nome = os.path.join(tempfile.gettempdir(), f'gar8_{hz}_{ms}.wav')
+    if not os.path.exists(nome):
+        n = 22050 * ms // 1000
+        amostras = (int(20000 * (1 - i / n) * math.sin(2 * math.pi * hz * i / 22050)) for i in range(n))
+        with wave.open(nome, 'wb') as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(22050)
+            w.writeframes(b''.join(a.to_bytes(2, 'little', signed=True) for a in amostras))
+    return nome
 
 
 def main():
@@ -35,6 +68,11 @@ def main():
     raiz.bind('<KeyPress>', lambda e: apertadas.add(e.keysym.lower() if len(e.keysym) == 1 else e.keysym))
     raiz.bind('<KeyRelease>', lambda e: apertadas.discard(e.keysym.lower() if len(e.keysym) == 1 else e.keysym))
 
+    ant = {}                            # BX, sentido em X e placar do último quadro
+
+    def toca(hz, ms):                   # WAV pelo mixer: o Beep curto some no notebook
+        winsound.PlaySound(wav(hz, ms), winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
+
     def atualiza():
         porta.write(bytes([0x80 | sum(b for k, b in teclas.items() if k in apertadas)]))
         buf.extend(porta.read(4096))
@@ -50,6 +88,9 @@ def main():
             if vencedor:                # o quadro não traz a cor: imita a vitória do pong.asm
                 est.portas[0x86] = 0xFC if int(time.time() * 4) & 1 else 0x1C
             est.leds = q[6]
+            s = som_do_quadro(ant, q)
+            if s:
+                toca(*s)
             del buf[:fim + 8]
             desenha(tela, est)
             if vencedor:
